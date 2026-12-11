@@ -3,4 +3,5 @@
 # xhofe/alist:latest
 # --platform=linux/arm64 xiaoyaliu/alist
 # vllm/vllm-openai:v0.32.0-ubuntu2404
-hiyouga/llamafactory:latest
+# hiyouga/llamafactory:latest
+vllm/vllm-openai:latest

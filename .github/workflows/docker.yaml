@@ -60,6 +60,8 @@ jobs:
     - name: Build and push image Aliyun
       run: |
         docker login -u $ALIYUN_REGISTRY_USER -p $ALIYUN_REGISTRY_PASSWORD $ALIYUN_REGISTRY
+        # skopeo 仅在 docker push 失败时用于回退推送(剔除阿里云不支持的 OCI attestation manifest)
+        command -v skopeo >/dev/null 2>&1 || { sudo apt-get update >/dev/null 2>&1; sudo apt-get install -y skopeo; }
         # 数据预处理,判断镜像是否重名
         declare -A duplicate_images
         declare -A temp_map
@@ -144,7 +146,22 @@ jobs:
             echo "docker tag $image $new_image"
             docker tag $image $new_image
             echo "docker push $new_image"
-            docker push $new_image
+            if ! docker push $new_image; then
+                # 部分镜像(如hiyouga/llamafactory)带有OCI attestation manifest, 阿里云ACR不支持
+                # 会报 error from registry: unknown manifest class for application/vnd.oci.empty.v1+json
+                # 回退: 用skopeo从源仓库直接推送单平台manifest(剔除attestation条目, 不落本地盘)
+                echo "docker push 失败, 使用 skopeo 回退推送单平台镜像"
+                if [ -n "$platform" ]; then
+                    skopeo copy --override-os "${platform%%/*}" --override-arch "${platform#*/}" \
+                        --dest-creds "$ALIYUN_REGISTRY_USER:$ALIYUN_REGISTRY_PASSWORD" \
+                        "docker://$image" "docker://$new_image"
+                else
+                    skopeo copy \
+                        --dest-creds "$ALIYUN_REGISTRY_USER:$ALIYUN_REGISTRY_PASSWORD" \
+                        "docker://$image" "docker://$new_image"
+                fi
+                echo "skopeo 回退推送完成"
+            fi
             echo "开始清理磁盘空间"
             echo "=============================================================================="
             df -hT
